@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Funil Completo — Gestão Comercial</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background-color: #F8F9FA;
+    }
+    .kanban-col {
+      min-height: calc(100vh - 230px);
+    }
+    .card-dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+    .col-drag-over {
+      background-color: #FEF2F2 !important;
+      border-color: #EC0000 !important;
+      border-style: dashed !important;
+    }
+    /* Custom thin scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D1D5DB;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #9CA3AF;
+    }
+  </style>
+</head>
+<body class="text-gray-900 antialiased">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-gray-200 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-5 h-16 flex items-center justify-between gap-4">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="w-8 h-8 rounded-lg bg-[#EC0000] flex items-center justify-center text-white font-bold text-sm shadow-sm">
+          FC
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight tracking-tight text-gray-900">Funil Completo</h1>
+          <div class="flex items-center gap-1.5 text-[11px] font-medium" id="connectionBadge">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            <span class="text-gray-500">Modo Local (localStorage)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Board Tabs -->
+      <nav class="flex items-center gap-1 bg-gray-100 p-1 rounded-lg">
+        <button data-board="vendas" class="board-tab px-4 py-1.5 text-sm font-semibold rounded-md transition-all">
+          Vendas
+        </button>
+        <button data-board="suporte" class="board-tab px-4 py-1.5 text-sm font-semibold rounded-md transition-all">
+          Suporte
+        </button>
+        <button data-board="pos_venda" class="board-tab px-4 py-1.5 text-sm font-semibold rounded-md transition-all">
+          Pós-venda
+        </button>
+        <button data-board="retencao" class="board-tab px-4 py-1.5 text-sm font-semibold rounded-md transition-all">
+          Retenção
+        </button>
+      </nav>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="relative hidden sm:block">
+          <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="Buscar cliente, CNPJ ou gerente..."
+            class="pl-9 pr-3 py-1.5 w-64 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:bg-white focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000] transition"
+          />
+        </div>
+        <button
+          id="openSettingsBtn"
+          title="Configurações do Supabase"
+          class="p-2 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg border border-gray-200 transition"
+        >
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+        <button
+          id="newDemandBtn"
+          class="flex items-center gap-1.5 bg-[#EC0000] hover:bg-[#C80000] text-white text-sm font-semibold px-3.5 py-2 rounded-lg shadow-sm transition cursor-pointer"
+        >
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Nova Demanda</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- KPI Sub-bar -->
+    <div class="bg-[#FAFAFA] border-t border-gray-100">
+      <div class="max-w-[1600px] mx-auto px-5 py-2 flex flex-wrap items-center justify-between gap-4 text-sm">
+        <div class="flex items-center gap-6">
+          <div class="flex items-center gap-2">
+            <span class="text-gray-500 text-xs uppercase tracking-wider font-semibold">Cards no Quadro</span>
+            <span id="kpiCount" class="font-bold text-gray-900 bg-white px-2 py-0.5 rounded border border-gray-200">0</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-gray-500 text-xs uppercase tracking-wider font-semibold">Volume Total</span>
+            <span id="kpiTotal" class="font-bold text-[#EC0000] bg-red-50 px-2.5 py-0.5 rounded border border-red-100">R$ 0,00</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-gray-500 text-xs uppercase tracking-wider font-semibold">Follow-ups Hoje / Atrasados</span>
+            <span id="kpiOverdue" class="font-bold text-gray-900 bg-white px-2 py-0.5 rounded border border-gray-200">0</span>
+          </div>
+        </div>
+        <div class="text-xs text-gray-400">
+          Arraste os cards entre as colunas para atualizar o status
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Kanban Board -->
+  <main class="max-w-[1600px] mx-auto px-5 py-5 overflow-x-auto">
+    <div id="kanbanBoard" class="flex items-start gap-4 min-w-max pb-6">
+      <!-- Columns injected via JS -->
+    </div>
+  </main>
+
+  <!-- Modal: Create / Edit Demand -->
+  <div id="demandModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 backdrop-blur-[1px] p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+        <div class="flex items-center gap-2.5">
+          <div class="w-2.5 h-2.5 rounded-full bg-[#EC0000]"></div>
+          <h2 id="modalTitle" class="text-base font-bold text-gray-900">Nova Demanda</h2>
+        </div>
+        <button id="closeDemandModal" class="text-gray-400 hover:text-gray-700 p-1 rounded-lg hover:bg-gray-100 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-6 overflow-y-auto space-y-4 flex-1">
+        <form id="demandForm" class="space-y-4">
+          <input type="hidden" id="demandId" />
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Nome do Cliente *</label>
+              <input id="clientName" type="text" required placeholder="Ex.: Grupo Alfa Ltda"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">CNPJ *</label>
+              <input id="clientCnpj" type="text" required maxlength="18" placeholder="00.000.000/0001-00"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Nome do Gerente</label>
+              <input id="managerName" type="text" placeholder="Ex.: Carlos Silva"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Valor (R$)</label>
+              <input id="demandAmount" type="text" placeholder="150.000,00"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Data de Follow-up</label>
+              <input id="followUpDate" type="date"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Frente (Quadro)</label>
+              <select id="demandBoard"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]">
+                <option value="vendas">Vendas</option>
+                <option value="suporte">Suporte</option>
+                <option value="pos_venda">Pós-venda</option>
+                <option value="retencao">Retenção</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Coluna / Etapa</label>
+              <select id="demandColumn"
+                class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]">
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Descrição da Demanda</label>
+            <textarea id="demandDescription" rows="3" placeholder="Descreva o contexto da demanda, escopo, taxas ou observações importantes..."
+              class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000] resize-y"></textarea>
+          </div>
+        </form>
+
+        <!-- History Section (only when editing existing card) -->
+        <div id="historySection" class="hidden pt-4 border-t border-gray-200 space-y-3">
+          <h3 class="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-[#EC0000]"></i>
+            Histórico de Atualizações
+          </h3>
+          <div class="flex gap-2">
+            <input id="newHistoryNote" type="text" placeholder="Registrar nova atualização (ex.: Reunião com financeiro realizada)..."
+              class="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+            <button id="addHistoryBtn" type="button"
+              class="px-3.5 py-2 bg-gray-900 hover:bg-gray-800 text-white text-sm font-semibold rounded-lg transition cursor-pointer">
+              Adicionar
+            </button>
+          </div>
+          <div id="historyList" class="space-y-2 max-h-44 overflow-y-auto pr-1">
+            <!-- Timeline items -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3.5 border-t border-gray-100 bg-gray-50 flex items-center justify-between">
+        <button id="deleteDemandBtn" type="button"
+          class="hidden items-center gap-1.5 text-sm font-medium text-red-600 hover:text-red-800 hover:bg-red-50 px-3 py-1.5 rounded-lg transition cursor-pointer">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          Excluir
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="cancelDemandBtn" type="button"
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition cursor-pointer">
+            Cancelar
+          </button>
+          <button id="saveDemandBtn" type="button"
+            class="px-5 py-2 text-sm font-semibold text-white bg-[#EC0000] hover:bg-[#C80000] rounded-lg shadow-sm transition cursor-pointer">
+            Salvar Demanda
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Supabase Settings -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 backdrop-blur-[1px] p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+        <h2 class="text-base font-bold text-gray-900 flex items-center gap-2">
+          <i data-lucide="database" class="w-4 h-4 text-[#EC0000]"></i>
+          Conexão Supabase
+        </h2>
+        <button id="closeSettingsModal" class="text-gray-400 hover:text-gray-700 p-1 rounded-lg hover:bg-gray-100 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-6 space-y-4">
+        <p class="text-xs text-gray-500 leading-relaxed">
+          Cole a <strong>Project URL</strong> e a chave <strong>anon public</strong> do seu projeto no Supabase para sincronizar os dados na nuvem. Se deixar em branco, o sistema continua funcionando no <strong>localStorage</strong> do navegador.
+        </p>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Supabase URL</label>
+          <input id="supabaseUrlInput" type="url" placeholder="https://seu-projeto.supabase.co"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 uppercase tracking-wide mb-1">Anon Public Key</label>
+          <input id="supabaseKeyInput" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#EC0000] focus:ring-1 focus:ring-[#EC0000]" />
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-gray-100 bg-gray-50 flex items-center justify-between">
+        <button id="disconnectSupabaseBtn" type="button" class="text-xs font-medium text-gray-500 hover:text-red-600 cursor-pointer">
+          Usar modo local
+        </button>
+        <div class="flex gap-2">
+          <button id="cancelSettingsBtn" type="button" class="px-3.5 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 cursor-pointer">
+            Fechar
+          </button>
+          <button id="saveSettingsBtn" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-[#EC0000] hover:bg-[#C80000] rounded-lg cursor-pointer">
+            Salvar e Conectar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[60] hidden bg-gray-900 text-white text-sm font-medium px-4 py-2.5 rounded-lg shadow-lg transition-all"></div>
+
+  <script>
+    // =========================================================
+    // CONFIGURAÇÃO INICIAL & ESTADO
+    // =========================================================
+    const DEFAULT_COLUMNS = [
+      // Vendas
+      { id: 'col-v-1', board: 'vendas', title: 'Prospecção / Novo', position: 1 },
+      { id: 'col-v-2', board: 'vendas', title: 'Em Análise / Pricing', position: 2 },
+      { id: 'col-v-3', board: 'vendas', title: 'Aguardando Cliente', position: 3 },
+      { id: 'col-v-4', board: 'vendas', title: 'Fechado / Ganho', position: 4 },
+      { id: 'col-v-5', board: 'vendas', title: 'Perdido', position: 5 },
+      // Suporte
+      { id: 'col-s-1', board: 'suporte', title: 'Aberto', position: 1 },
+      { id: 'col-s-2', board: 'suporte', title: 'Em Tratativa', position: 2 },
+      { id: 'col-s-3', board: 'suporte', title: 'Aguardando Terceiros/Cliente', position: 3 },
+      { id: 'col-s-4', board: 'suporte', title: 'Resolvido', position: 4 },
+      // Pós-venda
+      { id: 'col-p-1', board: 'pos_venda', title: 'Onboarding / Implantação', position: 1 },
+      { id: 'col-p-2', board: 'pos_venda', title: 'Acompanhamento', position: 2 },
+      { id: 'col-p-3', board: 'pos_venda', title: 'Oportunidade / Expansão', position: 3 },
+      { id: 'col-p-4', board: 'pos_venda', title: 'Concluído', position: 4 },
+      // Retenção
+      { id: 'col-r-1', board: 'retencao', title: 'Em Risco / Alerta', position: 1 },
+      { id: 'col-r-2', board: 'retencao', title: 'Em Negociação', position: 2 },
+      { id: 'col-r-3', board: 'retencao', title: 'Aguardando Retorno', position: 3 },
+      { id: 'col-r-4', board: 'retencao', title: 'Retido', position: 4 },
+      { id: 'col-r-5', board: 'retencao', title: 'Cancelado / Churn', position: 5 },
+    ];
+
+    const SAMPLE_DEMANDS = [
+      {
+        id: 'dem-1',
+        board: 'vendas',
+        column_id: 'col-v-2',
+        client_name: 'Distribuidora Horizonte Ltda',
+        cnpj: '12.345.678/0001-90',
+        manager_name: 'Rafael Mendes',
+        amount: 250000,
+        description: 'Estruturação de cash management e proposta de adquirência com taxa diferenciada.',
+        follow_up_date: new Date().toISOString().split('T')[0],
+        history: [
+          { id: 'h-1', note: 'Reunião inicial realizada com a diretoria financeira.', created_at: new Date().toISOString() }
+        ]
+      },
+      {
+        id: 'dem-2',
+        board: 'vendas',
+        column_id: 'col-v-3',
+        client_name: 'Indústria Bahia Sul S/A',
+        cnpj: '98.765.432/0001-11',
+        manager_name: 'Mariana Costa',
+        amount: 420000,
+        description: 'Proposta enviada para antecipação de recebíveis e conta garantida.',
+        follow_up_date: new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0],
+        history: []
+      },
+      {
+        id: 'dem-3',
+        board: 'suporte',
+        column_id: 'col-s-1',
+        client_name: 'Supermercado Central',
+        cnpj: '45.123.789/0001-55',
+        manager_name: 'Rafael Mendes',
+        amount: 120000,
+        description: 'Ajuste na conciliação automática das maquininhas da matriz.',
+        follow_up_date: new Date(Date.now() - 86400000).toISOString().split('T')[0],
+        history: []
+      }
+    ];
+
+    const STORAGE_KEY_DATA = 'funil_completo_data_v1';
+    const STORAGE_KEY_SUPA = 'funil_completo_supabase_v1';
+
+    let state = {
+      activeBoard: 'vendas',
+      columns: [],
+      demands: [],
+      supabaseClient: null,
+      usingSupabase: false,
+      searchTerm: '',
+      draggingId: null,
+      editingId: null
+    };
+
+    // =========================================================
+    // UTILITÁRIOS
+    // =========================================================
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function formatBRL(value) {
+      const num = Number(value) || 0;
+      return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function parseBRL(str) {
+      if (!str) return 0;
+      const cleaned = String(str).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.');
+      return parseFloat(cleaned) || 0;
+    }
+
+    function formatCNPJ(value) {
+      return String(value || '')
+        .replace(/\D/g, '')
+        .slice(0, 14)
+        .replace(/^(\d{2})(\d)/, '$1.$2')
+        .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+        .replace(/\.(\d{3})(\d)/, '.$1/$2')
+        .replace(/(\d{4})(\d)/, '$1-$2');
+    }
+
+    function formatDateBR(dateStr) {
+      if (!dateStr) return '';
+      const [y, m, d] = dateStr.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function isOverdueOrToday(dateStr) {
+      if (!dateStr) return false;
+      const today = new Date().toISOString().split('T')[0];
+      return dateStr <= today;
+    }
+
+    function uid() {
+      return (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2, 11);
+    }
+
+    // =========================================================
+    // PERSISTÊNCIA (LOCALSTORAGE / SUPABASE)
+    // =========================================================
+    function initSupabaseFromStorage() {
+      const raw = localStorage.getItem(STORAGE_KEY_SUPA);
+      if (!raw) return false;
+      try {
+        const cfg = JSON.parse(raw);
+        if (cfg.url && cfg.key) {
+          state.supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+          state.usingSupabase = true;
+          updateConnectionBadge(true);
+          return true;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return false;
+    }
+
+    function updateConnectionBadge(isConnected) {
+      const badge = document.getElementById('connectionBadge');
+      if (isConnected) {
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span class="text-emerald-700">Conectado ao Supabase</span>`;
+      } else {
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span class="text-gray-500">Modo Local (localStorage)</span>`;
+      }
+    }
+
+    function saveLocal() {
+      localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify({
+        columns: state.columns,
+        demands: state.demands
+      }));
+    }
+
+    function ensureDefaultColumnsForMissingBoards() {
+      const existingBoards = new Set(state.columns.map(c => c.board));
+      const missingCols = DEFAULT_COLUMNS.filter(c => !existingBoards.has(c.board));
+      if (missingCols.length > 0) {
+        state.columns = [...state.columns, ...missingCols];
+        if (!state.usingSupabase) saveLocal();
+      }
+    }
+
+    async function loadData() {
+      if (state.usingSupabase && state.supabaseClient) {
+        try {
+          const [colRes, demRes, histRes] = await Promise.all([
+            state.supabaseClient.from('kanban_columns').select('*').order('position', { ascending: true }),
+            state.supabaseClient.from('demands').select('*').order('created_at', { ascending: false }),
+            state.supabaseClient.from('demand_history').select('*').order('created_at', { ascending: false })
+          ]);
+          if (colRes.error) throw colRes.error;
+          if (demRes.error) throw demRes.error;
+
+          state.columns = (colRes.data && colRes.data.length) ? colRes.data : DEFAULT_COLUMNS;
+          const histByDemand = {};
+          (histRes.data || []).forEach(h => {
+            if (!histByDemand[h.demand_id]) histByDemand[h.demand_id] = [];
+            histByDemand[h.demand_id].push(h);
+          });
+          state.demands = (demRes.data || []).map(d => ({
+            ...d,
+            history: histByDemand[d.id] || []
+          }));
+          render();
+          return;
+        } catch (err) {
+          console.error('Erro Supabase:', err);
+          showToast('Erro ao conectar no Supabase. Usando modo local.');
+          state.usingSupabase = false;
+          updateConnectionBadge(false);
+        }
+      }
+
+      // Fallback LocalStorage
+      const raw = localStorage.getItem(STORAGE_KEY_DATA);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state.columns = parsed.columns || DEFAULT_COLUMNS;
+        state.demands = parsed.demands || [];
+        ensureDefaultColumnsForMissingBoards();
+      } else {
+        state.columns = DEFAULT_COLUMNS;
+        state.demands = SAMPLE_DEMANDS;
+        saveLocal();
+      }
+      render();
+    }
+
+    // =========================================================
+    // RENDERIZAÇÃO
+    // =========================================================
+    function renderTabs() {
+      document.querySelectorAll('.board-tab').forEach(btn => {
+        const active = btn.dataset.board === state.activeBoard;
+        btn.className = active
+          ? 'board-tab px-4 py-1.5 text-sm font-semibold rounded-md bg-white text-[#EC0000] shadow-sm transition-all cursor-pointer'
+          : 'board-tab px-4 py-1.5 text-sm font-semibold rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer';
+      });
+    }
+
+    function getFilteredDemands() {
+      const q = state.searchTerm.trim().toLowerCase();
+      return state.demands.filter(d => {
+        if (d.board !== state.activeBoard) return false;
+        if (!q) return true;
+        return (
+          (d.client_name || '').toLowerCase().includes(q) ||
+          (d.cnpj || '').toLowerCase().includes(q) ||
+          (d.manager_name || '').toLowerCase().includes(q)
+        );
+      });
+    }
+
+    function render() {
+      renderTabs();
+      const boardEl = document.getElementById('kanbanBoard');
+      const cols = state.columns
+        .filter(c => c.board === state.activeBoard)
+        .sort((a, b) => a.position - b.position);
+      const demands = getFilteredDemands();
+
+      // KPIs
+      const totalVal = demands.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+      const overdueCount = demands.filter(d => isOverdueOrToday(d.follow_up_date)).length;
+      document.getElementById('kpiCount').textContent = demands.length;
+      document.getElementById('kpiTotal').textContent = formatBRL(totalVal);
+      document.getElementById('kpiOverdue').textContent = overdueCount;
+
+      boardEl.innerHTML = '';
+
+      cols.forEach(col => {
+        const colDemands = demands.filter(d => d.column_id === col.id);
+        const colSum = colDemands.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+
+        const colEl = document.createElement('div');
+        colEl.className = 'w-80 shrink-0 bg-gray-100/80 border border-gray-200 rounded-xl flex flex-col max-h-[calc(100vh-200px)] transition-colors';
+        colEl.dataset.colId = col.id;
+
+        colEl.innerHTML = `
+          <div class="px-3.5 py-3 border-b border-gray-200/80 flex items-center justify-between bg-white rounded-t-xl">
+            <div class="flex items-center gap-2 min-w-0">
+              <h3 class="text-sm font-bold text-gray-800 truncate">${col.title}</h3>
+              <span class="text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">${colDemands.length}</span>
+            </div>
+            <span class="text-xs font-semibold text-gray-500 shrink-0">${colSum > 0 ? formatBRL(colSum) : ''}</span>
+          </div>
+          <div class="p-2.5 space-y-2.5 overflow-y-auto flex-1 kanban-dropzone" data-col-id="${col.id}"></div>
+        `;
+
+        const dropzone = colEl.querySelector('.kanban-dropzone');
+
+        // Drag events
+        colEl.addEventListener('dragover', e => {
+          e.preventDefault();
+          colEl.classList.add('col-drag-over');
+        });
+        colEl.addEventListener('dragleave', () => colEl.classList.remove('col-drag-over'));
+        colEl.addEventListener('drop', async e => {
+          e.preventDefault();
+          colEl.classList.remove('col-drag-over');
+          if (!state.draggingId) return;
+          await moveDemandToColumn(state.draggingId, col.id);
+          state.draggingId = null;
+        });
+
+        colDemands.forEach(d => {
+          const overdue = isOverdueOrToday(d.follow_up_date);
+          const card = document.createElement('div');
+          card.draggable = true;
+          card.className = 'bg-white border border-gray-200 rounded-lg p-3.5 shadow-sm hover:border-[#EC0000]/60 hover:shadow-md transition-all cursor-pointer group';
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <h4 class="text-sm font-bold text-gray-900 group-hover:text-[#EC0000] transition-colors leading-snug">${d.client_name}</h4>
+            </div>
+            <div class="text-[11px] font-mono text-gray-400 mb-2">${d.cnpj || 'Sem CNPJ'}</div>
+            ${d.manager_name ? `
+              <div class="flex items-center gap-1 text-[11px] text-gray-500 mb-2">
+                <i data-lucide="user" class="w-3 h-3 text-gray-400"></i>
+                <span class="truncate">Gerente: <strong class="font-medium text-gray-700">${d.manager_name}</strong></span>
+              </div>
+            ` : ''}
+            ${d.description ? `<p class="text-xs text-gray-600 line-clamp-2 mb-3 leading-relaxed">${d.description}</p>` : ''}
+            <div class="flex items-center justify-between pt-2 border-t border-gray-100 gap-2">
+              <span class="text-xs font-bold text-gray-900">${formatBRL(d.amount)}</span>
+              ${d.follow_up_date ? `
+                <span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${overdue ? 'bg-red-50 text-[#EC0000] border border-red-200' : 'bg-gray-100 text-gray-600'}">
+                  <i data-lucide="calendar" class="w-3 h-3"></i>
+                  ${formatDateBR(d.follow_up_date)}
+                </span>
+              ` : ''}
+            </div>
+          `;
+
+          card.addEventListener('dragstart', () => {
+            state.draggingId = d.id;
+            card.classList.add('card-dragging');
+          });
+          card.addEventListener('dragend', () => {
+            card.classList.remove('card-dragging');
+          });
+          card.addEventListener('click', () => openDemandModal(d));
+
+          dropzone.appendChild(card);
+        });
+
+        boardEl.appendChild(colEl);
+      });
+
+      lucide.createIcons();
+    }
+
+    // =========================================================
+    // AÇÕES CRUD
+    // =========================================================
+    async function moveDemandToColumn(demandId, targetColId) {
+      const demand = state.demands.find(d => d.id === demandId);
+      if (!demand || demand.column_id === targetColId) return;
+      demand.column_id = targetColId;
+
+      if (state.usingSupabase && state.supabaseClient) {
+        const { error } = await state.supabaseClient
+          .from('demands')
+          .update({ column_id: targetColId, updated_at: new Date().toISOString() })
+          .eq('id', demandId);
+        if (error) {
+          showToast('Erro ao mover card no Supabase.');
+          console.error(error);
+          return;
+        }
+      } else {
+        saveLocal();
+      }
+      render();
+    }
+
+    function populateColumnSelect(board, selectedColId = null) {
+      const select = document.getElementById('demandColumn');
+      const cols = state.columns
+        .filter(c => c.board === board)
+        .sort((a, b) => a.position - b.position);
+      select.innerHTML = cols.map(c => `<option value="${c.id}" ${c.id === selectedColId ? 'selected' : ''}>${c.title}</option>`).join('');
+    }
+
+    function openDemandModal(demand = null) {
+      state.editingId = demand ? demand.id : null;
+      document.getElementById('modalTitle').textContent = demand ? 'Editar Demanda' : 'Nova Demanda';
+      document.getElementById('demandId').value = demand ? demand.id : '';
+      document.getElementById('clientName').value = demand ? demand.client_name : '';
+      document.getElementById('clientCnpj').value = demand ? demand.cnpj : '';
+      document.getElementById('managerName').value = demand ? (demand.manager_name || '') : '';
+      document.getElementById('demandAmount').value = demand && demand.amount ? Number(demand.amount).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '';
+      document.getElementById('followUpDate').value = demand ? (demand.follow_up_date || '') : '';
+      document.getElementById('demandDescription').value = demand ? (demand.description || '') : '';
+
+      const board = demand ? demand.board : state.activeBoard;
+      document.getElementById('demandBoard').value = board;
+      populateColumnSelect(board, demand ? demand.column_id : null);
+
+      const deleteBtn = document.getElementById('deleteDemandBtn');
+      const historySec = document.getElementById('historySection');
+
+      if (demand) {
+        deleteBtn.classList.remove('hidden');
+        deleteBtn.classList.add('flex');
+        historySec.classList.remove('hidden');
+        renderHistory(demand.history || []);
+      } else {
+        deleteBtn.classList.add('hidden');
+        deleteBtn.classList.remove('flex');
+        historySec.classList.add('hidden');
+      }
+
+      const modal = document.getElementById('demandModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeDemandModal() {
+      const modal = document.getElementById('demandModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      state.editingId = null;
+    }
+
+    function renderHistory(items) {
+      const list = document.getElementById('historyList');
+      if (!items.length) {
+        list.innerHTML = `<div class="text-xs text-gray-400 italic py-2">Nenhuma atualização registrada ainda.</div>`;
+        return;
+      }
+      list.innerHTML = items.map(h => {
+        const dt = new Date(h.created_at);
+        const formatted = dt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+        return `
+          <div class="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+            <div class="text-xs text-gray-800">${h.note}</div>
+            <div class="text-[10px] text-gray-400 mt-1">${formatted}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function saveDemand() {
+      const client_name = document.getElementById('clientName').value.trim();
+      const cnpj = document.getElementById('clientCnpj').value.trim();
+      if (!client_name || !cnpj) {
+        showToast('Preencha Nome do Cliente e CNPJ.');
+        return;
+      }
+
+      const payload = {
+        board: document.getElementById('demandBoard').value,
+        column_id: document.getElementById('demandColumn').value,
+        client_name,
+        cnpj,
+        manager_name: document.getElementById('managerName').value.trim(),
+        amount: parseBRL(document.getElementById('demandAmount').value),
+        follow_up_date: document.getElementById('followUpDate').value || null,
+        description: document.getElementById('demandDescription').value.trim()
+      };
+
+      if (state.editingId) {
+        const idx = state.demands.findIndex(d => d.id === state.editingId);
+        if (idx >= 0) {
+          state.demands[idx] = { ...state.demands[idx], ...payload };
+        }
+        if (state.usingSupabase && state.supabaseClient) {
+          const { error } = await state.supabaseClient
+            .from('demands')
+            .update({ ...payload, updated_at: new Date().toISOString() })
+            .eq('id', state.editingId);
+          if (error) {
+            showToast('Erro ao atualizar no Supabase.');
+            console.error(error);
+            return;
+          }
+        } else {
+          saveLocal();
+        }
+        showToast('Demanda atualizada!');
+      } else {
+        const newId = uid();
+        const newDemand = { id: newId, ...payload, history: [], created_at: new Date().toISOString() };
+        if (state.usingSupabase && state.supabaseClient) {
+          const { data, error } = await state.supabaseClient
+            .from('demands')
+            .insert([payload])
+            .select()
+            .single();
+          if (error) {
+            showToast('Erro ao salvar no Supabase.');
+            console.error(error);
+            return;
+          }
+          state.demands.unshift({ ...data, history: [] });
+        } else {
+          state.demands.unshift(newDemand);
+          saveLocal();
+        }
+        showToast('Demanda criada!');
+      }
+
+      state.activeBoard = payload.board;
+      closeDemandModal();
+      render();
+    }
+
+    async function deleteDemand() {
+      if (!state.editingId) return;
+      if (!confirm('Tem certeza que deseja excluir esta demanda?')) return;
+
+      if (state.usingSupabase && state.supabaseClient) {
+        const { error } = await state.supabaseClient
+          .from('demands')
+          .delete()
+          .eq('id', state.editingId);
+        if (error) {
+          showToast('Erro ao excluir no Supabase.');
+          return;
+        }
+      }
+
+      state.demands = state.demands.filter(d => d.id !== state.editingId);
+      if (!state.usingSupabase) saveLocal();
+      closeDemandModal();
+      render();
+      showToast('Demanda excluída.');
+    }
+
+    async function addHistoryNote() {
+      const input = document.getElementById('newHistoryNote');
+      const note = input.value.trim();
+      if (!note || !state.editingId) return;
+
+      const demand = state.demands.find(d => d.id === state.editingId);
+      if (!demand) return;
+
+      const item = {
+        id: uid(),
+        demand_id: state.editingId,
+        note,
+        created_at: new Date().toISOString()
+      };
+
+      if (state.usingSupabase && state.supabaseClient) {
+        const { data, error } = await state.supabaseClient
+          .from('demand_history')
+          .insert([{ demand_id: state.editingId, note }])
+          .select()
+          .single();
+        if (error) {
+          showToast('Erro ao salvar histórico.');
+          return;
+        }
+        if (!demand.history) demand.history = [];
+        demand.history.unshift(data);
+      } else {
+        if (!demand.history) demand.history = [];
+        demand.history.unshift(item);
+        saveLocal();
+      }
+
+      input.value = '';
+      renderHistory(demand.history);
+    }
+
+    // =========================================================
+    // EVENT LISTENERS
+    // =========================================================
+    document.querySelectorAll('.board-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeBoard = btn.dataset.board;
+        render();
+      });
+    });
+
+    document.getElementById('searchInput').addEventListener('input', e => {
+      state.searchTerm = e.target.value;
+      render();
+    });
+
+    document.getElementById('clientCnpj').addEventListener('input', e => {
+      e.target.value = formatCNPJ(e.target.value);
+    });
+
+    document.getElementById('demandBoard').addEventListener('change', e => {
+      populateColumnSelect(e.target.value);
+    });
+
+    document.getElementById('newDemandBtn').addEventListener('click', () => openDemandModal(null));
+    document.getElementById('closeDemandModal').addEventListener('click', closeDemandModal);
+    document.getElementById('cancelDemandBtn').addEventListener('click', closeDemandModal);
+    document.getElementById('saveDemandBtn').addEventListener('click', saveDemand);
+    document.getElementById('deleteDemandBtn').addEventListener('click', deleteDemand);
+    document.getElementById('addHistoryBtn').addEventListener('click', addHistoryNote);
+    document.getElementById('newHistoryNote').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addHistoryNote();
+      }
+    });
+
+    // Settings Modal
+    document.getElementById('openSettingsBtn').addEventListener('click', () => {
+      const raw = localStorage.getItem(STORAGE_KEY_SUPA);
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        document.getElementById('supabaseUrlInput').value = cfg.url || '';
+        document.getElementById('supabaseKeyInput').value = cfg.key || '';
+      }
+      document.getElementById('settingsModal').classList.remove('hidden');
+      document.getElementById('settingsModal').classList.add('flex');
+    });
+
+    function closeSettings() {
+      document.getElementById('settingsModal').classList.add('hidden');
+      document.getElementById('settingsModal').classList.remove('flex');
+    }
+
+    document.getElementById('closeSettingsModal').addEventListener('click', closeSettings);
+    document.getElementById('cancelSettingsBtn').addEventListener('click', closeSettings);
+
+    document.getElementById('saveSettingsBtn').addEventListener('click', async () => {
+      const url = document.getElementById('supabaseUrlInput').value.trim();
+      const key = document.getElementById('supabaseKeyInput').value.trim();
+      if (!url || !key) {
+        showToast('Informe URL e Anon Key.');
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY_SUPA, JSON.stringify({ url, key }));
+      initSupabaseFromStorage();
+      closeSettings();
+      await loadData();
+      showToast('Conectado ao Supabase!');
+    });
+
+    document.getElementById('disconnectSupabaseBtn').addEventListener('click', async () => {
+      localStorage.removeItem(STORAGE_KEY_SUPA);
+      state.supabaseClient = null;
+      state.usingSupabase = false;
+      updateConnectionBadge(false);
+      closeSettings();
+      await loadData();
+      showToast('Alternado para modo local.');
+    });
+
+    // Init
+    initSupabaseFromStorage();
+    loadData();
+  </script>
+</body>
+</html>
